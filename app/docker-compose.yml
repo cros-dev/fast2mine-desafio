@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: hc
+      POSTGRES_USER: hc
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hc -d hc"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317"
+
+  healthchecks:
+    image: healthchecks-otel:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    environment:
+      DEBUG: "False"
+      SECRET_KEY: ${SECRET_KEY}
+      SITE_ROOT: "http://localhost:8000"
+      ALLOWED_HOSTS: "localhost,127.0.0.1"
+      DB: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: hc
+      DB_USER: hc
+      DB_PASSWORD: ${DB_PASSWORD}
+      DJANGO_SETTINGS_MODULE: hc.settings
+      OTEL_SERVICE_NAME: healthchecks
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: none

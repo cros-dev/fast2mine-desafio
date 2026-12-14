@@ -1,0 +1,76 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: postgres-exporter
+  namespace: observability
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - healthchecks-prod
+  selector:
+    matchLabels:
+      app: postgres
+  endpoints:
+    - port: metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: otel-collector
+  namespace: observability
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: otel-collector
+  endpoints:
+    - port: metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: healthchecks-alerts
+  namespace: observability
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: healthchecks.rules
+      rules:
+        - alert: HealthchecksPodDown
+          expr: kube_deployment_status_replicas_available{namespace="healthchecks-prod",deployment="healthchecks"} < 1
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Healthchecks indisponivel no cluster"
+            description: "Nenhuma replica do Healthchecks esta pronta em healthchecks-prod."
+        - alert: PostgresDown
+          expr: pg_up{namespace="healthchecks-prod"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PostgreSQL do Healthchecks fora do ar"
+            description: "O postgres-exporter perdeu conexao com o banco."
+        - alert: HealthchecksHighRestarts
+          expr: increase(kube_pod_container_status_restarts_total{namespace="healthchecks-prod"}[15m]) > 2
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Reinicios frequentes em healthchecks-prod"
+            description: "Container {{ $labels.container }} reiniciou mais de 2 vezes nos ultimos 15 minutos."
+        - alert: PostgresPVCHighUsage
+          expr: (kubelet_volume_stats_used_bytes{namespace="healthchecks-prod"} / kubelet_volume_stats_capacity_bytes{namespace="healthchecks-prod"}) > 0.8
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Disco do PostgreSQL acima de 80%"
+            description: "Uso do PVC {{ $labels.persistentvolumeclaim }} ultrapassou 80%."
